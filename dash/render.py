@@ -377,8 +377,8 @@ def _headline_layout(d, h):
     return title, len(title) * NEWS_LINE_H + NEWS_SUB_H + NEWS_GAP
 
 
-def _draw_news(d, y, items, err, max_y, now):
-    y = _section_title(d, y, "Nyheter · SVT", right="Tryck: avgångar")
+def _draw_news(d, y, items, err, max_y, now, source=""):
+    y = _section_title(d, y, "Nyheter" + (f" · {source}" if source else ""), right="Tryck: avgångar")
     if err:
         return _error(d, y, err)
     if not items:
@@ -461,7 +461,8 @@ def _draw_tomorrow(d, y, day, wx, wx_err, events, cal_err, morning, dep_err, sta
 
 def _render_evening(now, battery=None):
     """Calm evening screen: news headlines and what tomorrow looks like. No departures."""
-    items, news_err = _safe(news.fetch)
+    got, news_err = _safe(news.fetch)
+    items, news_source = got if got else ([], "")
     wx, wx_err = _safe(weather.fetch)
     note, _ = _safe(keep.get_note)
     tomorrow = now.date() + timedelta(days=1)
@@ -497,7 +498,7 @@ def _render_evening(now, battery=None):
     if cal_err:
         tm_h += 60
     tm_top = config.HEIGHT - 30 - tm_h
-    _draw_news(d, y, items, news_err, max_y=tm_top - 16, now=now)
+    _draw_news(d, y, items, news_err, max_y=tm_top - 16, now=now, source=news_source)
     _draw_tomorrow(d, tm_top, tomorrow, wx, wx_err, events, cal_err, morning, dep_err, start if morning else None)
 
     buf = io.BytesIO()

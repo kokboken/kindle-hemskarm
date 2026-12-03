@@ -210,6 +210,13 @@ def status():
         "jobbresor": os.environ.get("VT_WORK", "(standard i koden)"),
         "kalender_lank_borjar_med": (config.ICAL_URL[:10] + "…") if config.ICAL_URL else "",
     }
+    from dash import news
+    try:
+        items, source = news.fetch()
+        info["nyheter"] = f"{len(items)} rubriker från {source}"
+    except Exception as e:
+        info["nyheter_fel"] = str(e)[:200]
+    info["nyhetsfloden"] = dict(news.status)
     try:
         info["kalender_handelser_denna_vecka"] = sum(len(e) for _, e in calendar.week()) if calendar.configured() else None
     except Exception as e:

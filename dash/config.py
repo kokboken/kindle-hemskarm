@@ -123,10 +123,16 @@ NIGHT_END = int(_env("NIGHT_END", "6"))
 EVENING_START = int(_env("EVENING_START", "19"))
 EVENING_HOLD_MINUTES = int(_env("EVENING_HOLD_MINUTES", "10"))
 
-# News (SVT's open RSS feeds, no key). Empty URL = skip that feed.
-NEWS_URL = _env("NEWS_URL", "https://www.svt.se/nyheter/rss.xml")
+# News (open RSS/Atom feeds, no key). Comma separated, first that answers is used. Empty = skip.
+# SVT first; Sveriges Radio (Ekot, P4 Göteborg) if SVT refuses the server.
+def _urls(name, default):
+    return [u.strip() for u in _env(name, default).split(",") if u.strip()]
+
+
+NEWS_URLS = _urls("NEWS_URL", "https://www.svt.se/nyheter/rss.xml,https://api.sr.se/api/rss/program/83")
 NEWS_COUNT = int(_env("NEWS_COUNT", "6"))
-NEWS_LOCAL_URL = _env("NEWS_LOCAL_URL", "https://www.svt.se/nyheter/lokalt/vast/rss.xml")
+NEWS_LOCAL_URLS = _urls("NEWS_LOCAL_URL", "https://www.svt.se/nyheter/lokalt/vast/rss.xml,"
+                                          "https://api.sr.se/api/rss/program/104")
 NEWS_LOCAL_NAME = _env("NEWS_LOCAL_NAME", "Väst")
 NEWS_LOCAL_COUNT = int(_env("NEWS_LOCAL_COUNT", "3"))
 

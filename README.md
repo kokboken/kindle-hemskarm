@@ -98,7 +98,9 @@ hitta pekskärmens `eventN` och skriv in den som `TOUCH_DEV` i `settings.sh`.
 Från `EVENING_START` (19, samma timme som det gula ljuset) till nattläget kl 23 visar skärmen
 av sig själv en lugnare vy utan spårvagnar:
 
-- **Nyheter** från SVT – senaste rikets nyheter och SVT Väst (öppna RSS-flöden, ingen nyckel).
+- **Nyheter** – rikets nyheter och lokala från Väst (öppna flöden, ingen nyckel). SVT i första
+  hand; svarar SVT inte (de stänger ibland ute molnservrar med 403) används Sveriges Radio,
+  Ekot och P4 Göteborg. `/status` visar vilka flöden som svarar.
 - **Imorgon** – vädret, regnvarning för pendlingen, morgondagens kalender och de första
   turerna för jobbresorna från 07:00 (bara vardagar).
 
@@ -124,7 +126,7 @@ Se `.env.example`. Vanligast:
 | `VT_HIDE_DIRECTIONS` | Dölj riktningar i "Alla avgångar" |
 | `KEEP_NOTE_TITLE` | Namnet på listan i Keep |
 | `EVENING_START` / `EVENING_HOLD_MINUTES` | När kvällsvyn börjar, och hur länge ett tryck visar avgångarna |
-| `NEWS_URL` / `NEWS_LOCAL_URL` | RSS-flöden för nyheterna (tomt = hoppa över) |
+| `NEWS_URL` / `NEWS_LOCAL_URL` | Nyhetsflöden, kommaseparerade i turordning (tomt = hoppa över) |
 
 ## Att göra
 
