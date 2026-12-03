@@ -2,12 +2,12 @@
 import io
 import logging
 import os
-from datetime import datetime
+from datetime import datetime, timedelta
 from functools import lru_cache
 
 from PIL import Image, ImageDraw, ImageFont
 
-from . import calendar, config, journeys, keep, vasttrafik, weather
+from . import calendar, config, journeys, keep, news, vasttrafik, weather
 
 log = logging.getLogger(__name__)
 
@@ -352,6 +352,159 @@ def _render_night(now, battery=None):
     return buf.getvalue()
 
 
+def _wrap(d, text, f, max_w, max_lines):
+    """Word-wrap into at most max_lines; the last one is shortened with … if needed."""
+    lines, cur = [], ""
+    for word in clean(text).split():
+        test = f"{cur} {word}".strip()
+        if _w(d, test, f) <= max_w or not cur:
+            cur = test
+        else:
+            lines.append(cur)
+            cur = word
+    if cur:
+        lines.append(cur)
+    if len(lines) > max_lines:
+        lines = lines[:max_lines - 1] + [" ".join(lines[max_lines - 1:])]
+    return [_fit(d, line, f, max_w) for line in lines]
+
+
+NEWS_TITLE_F, NEWS_LINE_H, NEWS_SUB_H, NEWS_GAP = (38, True), 50, 40, 22
+
+
+def _headline_layout(d, h):
+    title = _wrap(d, h.title, font(*NEWS_TITLE_F), config.WIDTH - 2 * M, 2)
+    return title, len(title) * NEWS_LINE_H + NEWS_SUB_H + NEWS_GAP
+
+
+def _draw_news(d, y, items, err, max_y, now):
+    y = _section_title(d, y, "Nyheter · SVT", right="Tryck: avgångar")
+    if err:
+        return _error(d, y, err)
+    if not items:
+        d.text((M, y), "Inga nyheter just nu", font=font(40), fill=MID)
+        return y + 70
+    # Fit as many as there is room for; drop national ones from the end first so local news stays.
+    laid = [(h, *_headline_layout(d, h)) for h in items]
+    while laid and y + sum(x[2] for x in laid) > max_y:
+        nat = [i for i, x in enumerate(laid) if x[0].source == "Sverige"]
+        laid.pop(nat[-1] if len(nat) > 1 else -1)
+    for h, title, height in laid:
+        for i, line in enumerate(title):
+            d.text((M, y + i * NEWS_LINE_H), line, font=font(*NEWS_TITLE_F), fill=BLACK)
+        sy = y + len(title) * NEWS_LINE_H + 2
+        when = f"{h.published:%H:%M}" if h.published.date() == now.date() else f"{h.published.day}/{h.published.month}"
+        tag = f"{h.source} · {when}"
+        f_tag = font(26, True)
+        d.text((M, sy), tag, font=f_tag, fill=DARK)
+        tx = M + _w(d, tag, f_tag) + 16
+        if h.summary:
+            d.text((tx, sy + 2), _fit(d, h.summary, font(26), config.WIDTH - M - tx), font=font(26), fill=MID)
+        y += height
+        d.line([(M, y - NEWS_GAP // 2), (config.WIDTH - M, y - NEWS_GAP // 2)], fill=LIGHT, width=1)
+    return y
+
+
+EV_ROW_H, MORNING_ROW_H = 50, 66
+
+
+def _tomorrow_height(wx, events, morning, warn):
+    h = 70  # title
+    h += 70 if wx and wx.tomorrow else 0
+    h += 50 if warn else 0
+    h += (16 + EV_ROW_H * len(events)) if events else 0
+    h += (24 + 44 + MORNING_ROW_H * len(morning)) if morning else 0
+    return h + 10
+
+
+def _draw_tomorrow(d, y, day, wx, wx_err, events, cal_err, morning, dep_err, start):
+    title = f"Imorgon · {WEEKDAYS[day.weekday()]} {day.day} {MONTHS[day.month - 1]}"
+    y = _section_title(d, y, title)
+    if wx and wx.tomorrow:
+        lo, hi, sym = wx.tomorrow
+        text = f"{weather.describe(sym)}, {_deg(lo)} till {_deg(hi)}"
+        d.text((M, y), _fit(d, text, font(48, True), config.WIDTH - 2 * M), font=font(48, True), fill=BLACK)
+        y += 70
+    elif wx_err:
+        y = _error(d, y, "väder: " + wx_err)
+    if wx and wx.commute_warning:
+        d.text((M, y), _fit(d, wx.commute_warning, font(36, True), config.WIDTH - 2 * M),
+               font=font(36, True), fill=BLACK)
+        y += 50
+    if events:
+        y += 16
+        for e in events:
+            when = "Heldag" if e.all_day else f"{e.start:%H:%M}"
+            d.text((M, y), when, font=font(34, True), fill=DARK)
+            d.text((M + 150, y), _fit(d, clean(e.title), font(34), config.WIDTH - 2 * M - 150),
+                   font=font(34), fill=BLACK)
+            y += EV_ROW_H
+    elif cal_err:
+        y = _error(d, y, "kalender: " + cal_err)
+    if morning:
+        y += 24
+        label = "Första turerna" + (f" från {start:%H:%M}" if start else "")
+        d.text((M, y), label, font=font(28), fill=MID)
+        y += 44
+        for g in morning:
+            cy = y + MORNING_ROW_H // 2
+            x = _badge(d, M, cy, g.line, h=50, fsize=34)
+            d.text((x + 20, cy), _fit(d, g.label or g.direction, font(34, True), 260), font=font(34, True),
+                   fill=BLACK, anchor="lm")
+            times = "   ".join(f"{t:%H:%M}" for t, cancelled in g.times if not cancelled) or "Inga avgångar"
+            d.text((M + 420, cy), times, font=font(38), fill=BLACK, anchor="lm")
+            y += MORNING_ROW_H
+    elif dep_err:
+        y = _error(d, y, "avgångar: " + dep_err)
+    return y
+
+
+def _render_evening(now, battery=None):
+    """Calm evening screen: news headlines and what tomorrow looks like. No departures."""
+    items, news_err = _safe(news.fetch)
+    wx, wx_err = _safe(weather.fetch)
+    note, _ = _safe(keep.get_note)
+    tomorrow = now.date() + timedelta(days=1)
+    events, cal_err = _safe(lambda: calendar.day(tomorrow)) if calendar.configured() else ([], None)
+    events = (events or [])[:4]
+    morning, dep_err, start = [], None, None
+    if not config.COMMUTE_WEEKDAYS_ONLY or tomorrow.weekday() < 5:
+        try:
+            first_hour = int(config.COMMUTE_HOURS.split("-")[0])
+        except ValueError:
+            first_hour = 7
+        start = datetime.combine(tomorrow, datetime.min.time(), config.TZ).replace(hour=first_hour)
+        morning, dep_err = _safe(lambda: vasttrafik.morning(start))
+        morning = morning or []
+
+    img = Image.new("L", (config.WIDTH, config.HEIGHT), WHITE)
+    d = ImageDraw.Draw(img)
+    _draw_battery(d, M, 16, battery)
+    date = f"{WEEKDAYS[now.weekday()]} {now.day} {MONTHS[now.month - 1]}"
+    d.text((M, 58), date, font=font(66, True), fill=BLACK)
+    clock = f"{now:%H:%M}"
+    fc = font(104, True)
+    d.text((config.WIDTH - M - _w(d, clock, fc), 8), clock, font=fc, fill=BLACK)
+    upd = f"Uppdaterad {now:%H:%M:%S}"
+    d.text((config.WIDTH - M - _w(d, upd, font(26)), 140), upd, font=font(26), fill=MID)
+    y = 190
+    if note:
+        y = _draw_note(d, y, _note_lines(d, note)) + 20
+
+    tm_h = _tomorrow_height(wx, events, morning, wx and wx.commute_warning)
+    if dep_err:
+        tm_h += 60
+    if cal_err:
+        tm_h += 60
+    tm_top = config.HEIGHT - 30 - tm_h
+    _draw_news(d, y, items, news_err, max_y=tm_top - 16, now=now)
+    _draw_tomorrow(d, tm_top, tomorrow, wx, wx_err, events, cal_err, morning, dep_err, start if morning else None)
+
+    buf = io.BytesIO()
+    img.save(buf, format="PNG", optimize=True)
+    return buf.getvalue()
+
+
 SHORT_DAYS = ["Mån", "Tis", "Ons", "Tor", "Fre", "Lör", "Sön"]
 WEEK_COL_W = (1236 - 2 * M) / 7
 _measure = ImageDraw.Draw(Image.new("L", (1, 1)))
@@ -446,6 +599,8 @@ def render_png(mode="alla", now=None, battery=None):
     now = now or datetime.now(config.TZ)
     if config.is_night(now.hour):
         return _render_night(now, battery)
+    if mode == "kvall":
+        return _render_evening(now, battery)
     deps, deps_err = _safe(lambda: vasttrafik.fetch(mode))
     wx, wx_err = _safe(weather.fetch)
     lst, lst_err = _safe(keep.fetch)

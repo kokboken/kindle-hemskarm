@@ -98,3 +98,17 @@ def week(now=None):
         evs.sort(key=lambda e: (not e.all_day, e.start or start))
         days.append((day, evs))
     return days
+
+
+def day(d):
+    """All events on date d: [Event, ...], all-day first."""
+    from icalendar import Calendar
+
+    if not configured():
+        return []
+    fetch()  # refreshes the cached calendar file
+    cal = Calendar.from_ical(_cache["raw"])
+    start = datetime.combine(d, datetime.min.time(), config.TZ)
+    evs = _events_between(cal, start, start + timedelta(days=1), tomorrow=True)
+    evs.sort(key=lambda e: (not e.all_day, e.start or start))
+    return evs

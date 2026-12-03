@@ -3,7 +3,10 @@
   /dash.png?key=...         the image the Kindle shows (current mode)
   /toggle.png?key=...       switch mode and return the new image (Kindle tap)
   /?key=...                 phone page with buttons to switch mode + preview
-  /mode/<jobb|alla>?key=... set mode from the phone page
+  /mode/<jobb|alla|kvall>?key=... set mode from the phone page
+
+From EVENING_START until the night view the evening mode ("kvall") shows by itself.
+A tap or the phone page shows another mode for EVENING_HOLD_MINUTES, then the evening returns.
 """
 import hmac
 import logging
@@ -22,8 +25,8 @@ from dash.render import render_png
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 app = Flask(__name__)
 
-MODES = {"jobb": "Jobbresor", "alla": "Alla avgångar"}
-_state = {"mode": config.DEFAULT_MODE if config.DEFAULT_MODE in MODES else "jobb"}
+MODES = {"jobb": "Jobbresor", "alla": "Alla avgångar", "kvall": "Kväll"}
+_state = {"mode": config.DEFAULT_MODE if config.DEFAULT_MODE in MODES else "jobb", "set_at": 0.0}
 _cache = {}  # mode -> (png, rendered_at, minute)
 _lock = threading.Lock()
 CACHE_SECONDS = 45
@@ -42,6 +45,20 @@ def _key_qs():
 def _set_mode(mode):
     with _lock:
         _state["mode"] = mode
+        _state["set_at"] = time.time()
+
+
+def _current_mode():
+    """The mode the Kindle should show now. In the evening: "kvall", unless someone just switched."""
+    now = datetime.now(config.TZ)
+    if config.is_evening(now.hour):
+        evening_began = now.replace(hour=config.EVENING_START, minute=0, second=0, microsecond=0).timestamp()
+        recent = time.time() - _state["set_at"] < config.EVENING_HOLD_MINUTES * 60
+        if not (recent and _state["set_at"] >= evening_began - config.EVENING_HOLD_MINUTES * 60):
+            return "kvall"
+    elif _state["mode"] == "kvall" and time.time() - _state["set_at"] > config.EVENING_HOLD_MINUTES * 60:
+        return "jobb"  # daytime: the evening view only for a short look from the phone, then the work view
+    return _state["mode"]
 
 
 def _note_battery():
@@ -61,7 +78,7 @@ def _battery():
 def _png_response(mode=None):
     """Image for `mode` (default: the current mode). Re-rendered every new minute so the clock is right."""
     _note_battery()
-    mode = mode if mode in MODES else _state["mode"]
+    mode = mode if mode in MODES else _current_mode()
     minute = time.strftime("%Y%m%d%H%M")
     battery = _battery()
     with _lock:
@@ -84,7 +101,7 @@ def dash_png():
 @app.get("/toggle.png")
 def toggle_png():
     _check_key()
-    _set_mode("alla" if _state["mode"] == "jobb" else "jobb")
+    _set_mode("alla" if _current_mode() == "jobb" else "jobb")
     return _png_response()
 
 
@@ -95,7 +112,7 @@ def mode_txt():
     mode = request.args.get("mode", "")
     if mode in MODES:
         _set_mode(mode)
-    return Response(_state["mode"], mimetype="text/plain")
+    return Response(_current_mode(), mimetype="text/plain")
 
 
 @app.get("/mode/<mode>")
@@ -121,7 +138,7 @@ def save_note():
 def phone_page():
     _check_key()
     qs = _key_qs()
-    current = _state["mode"]
+    current = _current_mode()
     try:
         note = keep.get_note()
         note_err = ""
@@ -173,7 +190,8 @@ def phone_page():
     <div class=row><button>Spara lapp</button><button class=sec name=clear value=1>Ta bort</button></div>
   </form>
   <img src='/dash.png{qs}' alt='Det som visas på Kindlen'>
-  <p>Kindlen visar ändringar vid nästa minutskifte.</p>
+  <p>Kindlen visar ändringar vid nästa minutskifte. Kväll {config.EVENING_START:02d}–{config.NIGHT_START:02d}:
+  kvällsvyn kommer av sig själv; trycker man fram något annat gäller det i {config.EVENING_HOLD_MINUTES} min.</p>
 </main></html>"""
 
 

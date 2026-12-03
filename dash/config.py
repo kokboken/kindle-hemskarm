@@ -118,6 +118,23 @@ NIGHT_START = int(_env("NIGHT_START", "23"))
 NIGHT_END = int(_env("NIGHT_END", "6"))
 
 
+# Evening view (news + tomorrow) from EVENING_START until the night view. Same hour as the Kindle's warm light.
+# A tap or the phone page shows another view for EVENING_HOLD_MINUTES, then the evening view returns.
+EVENING_START = int(_env("EVENING_START", "19"))
+EVENING_HOLD_MINUTES = int(_env("EVENING_HOLD_MINUTES", "10"))
+
+# News (SVT's open RSS feeds, no key). Empty URL = skip that feed.
+NEWS_URL = _env("NEWS_URL", "https://www.svt.se/nyheter/rss.xml")
+NEWS_COUNT = int(_env("NEWS_COUNT", "6"))
+NEWS_LOCAL_URL = _env("NEWS_LOCAL_URL", "https://www.svt.se/nyheter/lokalt/vast/rss.xml")
+NEWS_LOCAL_NAME = _env("NEWS_LOCAL_NAME", "Väst")
+NEWS_LOCAL_COUNT = int(_env("NEWS_LOCAL_COUNT", "3"))
+
+
+def is_evening(hour):
+    return EVENING_START <= hour and not is_night(hour)
+
+
 def is_night(hour):
     if NIGHT_START == NIGHT_END:
         return False

@@ -95,8 +95,10 @@ def _departures(gid, per_line=5):
     return data
 
 
-def _fetch_departures(gid, per_line=5):
-    params = {"timeSpanInMinutes": 120, "limit": 200, "maxDeparturesPerLineAndDirection": per_line}
+def _fetch_departures(gid, per_line=5, start=None, span=120):
+    params = {"timeSpanInMinutes": span, "limit": 200, "maxDeparturesPerLineAndDirection": per_line}
+    if start is not None:  # a later time, e.g. tomorrow morning (default: now)
+        params["startDateTime"] = start.isoformat(timespec="seconds")
     try:
         return _get(f"/stop-areas/{gid}/departures", params)
     except requests.HTTPError as e:
@@ -124,14 +126,15 @@ def _work_match(name, direction, journey=None, when=None, passing=None):
     return None
 
 
-def _via_passing():
+def _via_passing(start=None):
     """{via stop: {journey gid: time}} for every work route that uses a via stop."""
     out = {}
     for _, _, _, via in config.VT_WORK:
         if via and via not in out:
             # More per line than at our stop: the via stop's list starts "now", so the
             # trips we show leave there later and would otherwise fall off the end.
-            data = _departures(_resolve_stop(via), per_line=10)
+            gid = _resolve_stop(via)
+            data = _departures(gid, per_line=10) if start is None else _fetch_departures(gid, 10, start, 180)
             out[via] = {}
             for d in data.get("results") or []:
                 sj = d.get("serviceJourney") or {}
@@ -193,6 +196,53 @@ def fetch(mode="alla"):
                     _add_connection(g, conn, *_connection_times(conn))
                 except Exception:
                     log.exception("connection lookup failed")
+    return out
+
+
+_morning_cache = {}  # start -> (list, fetched_at)
+
+
+def morning(start, count=3):
+    """First work-route departures from `start` (e.g. tomorrow 07:00): [LineDepartures] in VT_WORK order."""
+    if not configured():
+        if config.DEMO_WHEN_UNCONFIGURED:
+            out = []
+            for i, (line, _, person, _) in enumerate(config.VT_WORK):
+                times = [(start + timedelta(minutes=4 + 15 * n + 6 * i), False) for n in range(count)]
+                out.append(LineDepartures(line, "(exempel)", "", times, label=person))
+            return out
+        raise RuntimeError("Västtrafik-nyckel saknas")
+    key = start.isoformat()
+    hit = _morning_cache.get(key)
+    if hit and time.time() - hit[1] < 15 * 60:
+        return hit[0]
+    data = _fetch_departures(_resolve_stop(), per_line=count + 3, start=start)
+    passing = _via_passing(start)
+    groups, dirs = {}, {}
+    for d in data.get("results") or []:
+        sj = d.get("serviceJourney") or {}
+        line = sj.get("line") or {}
+        name = line.get("shortName") or line.get("designation") or line.get("name") or "?"
+        direction = (sj.get("direction") or "").split(", Påstigning")[0]
+        t = d.get("estimatedOtherwisePlannedTime") or d.get("estimatedTime") or d.get("plannedTime")
+        if not t:
+            continue
+        label = _work_match(name, direction, sj.get("gid"), _parse_time(t), passing)
+        if label is None:
+            continue
+        g = groups.setdefault((name, label), LineDepartures(name, direction, "", label=label))
+        dirs.setdefault((name, label), {}).setdefault(direction, 0)
+        dirs[(name, label)][direction] += 1
+        g.times.append((_parse_time(t), bool(d.get("isCancelled"))))
+    for key2, counts in dirs.items():
+        ranked = sorted(counts, key=lambda k: -counts[k])
+        groups[key2].direction = ranked[0] + (" m.fl." if len(ranked) > 1 else "")
+    order = [w[0].lower() for w in config.VT_WORK]
+    out = sorted(groups.values(), key=lambda g: order.index(g.line.lower()) if g.line.lower() in order else 99)
+    for g in out:
+        g.times = sorted(g.times)[:count]
+    _morning_cache.clear()
+    _morning_cache[key] = (out, time.time())
     return out
 
 

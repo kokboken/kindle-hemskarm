@@ -93,6 +93,18 @@ sidan på hemskärmen. Där finns två knappar och en förhandsvisning.
 Om trycket inte fungerar på Kindlen: kör `cat /proc/bus/input/devices` på Kindlen,
 hitta pekskärmens `eventN` och skriv in den som `TOUCH_DEV` i `settings.sh`.
 
+## Kvällsvyn (19–23)
+
+Från `EVENING_START` (19, samma timme som det gula ljuset) till nattläget kl 23 visar skärmen
+av sig själv en lugnare vy utan spårvagnar:
+
+- **Nyheter** från SVT – senaste rikets nyheter och SVT Väst (öppna RSS-flöden, ingen nyckel).
+- **Imorgon** – vädret, regnvarning för pendlingen, morgondagens kalender och de första
+  turerna för jobbresorna från 07:00 (bara vardagar).
+
+Ett tryck på Kindlen visar avgångarna som vanligt; efter `EVENING_HOLD_MINUTES` (10 min)
+kommer kvällsvyn tillbaka. Mobilsidan har en tredje knapp, *Kväll*. Kindlen behöver inga ändringar.
+
 ## Testa med riktiga Västtrafik-data på datorn
 
 1. Kopiera `.env.example` till `.env` (ligger utanför git).
@@ -111,6 +123,8 @@ Se `.env.example`. Vanligast:
 | `VT_MODES` | "Alla avgångar": t.ex. `tram` för bara spårvagn. Tomt = allt |
 | `VT_HIDE_DIRECTIONS` | Dölj riktningar i "Alla avgångar" |
 | `KEEP_NOTE_TITLE` | Namnet på listan i Keep |
+| `EVENING_START` / `EVENING_HOLD_MINUTES` | När kvällsvyn börjar, och hur länge ett tryck visar avgångarna |
+| `NEWS_URL` / `NEWS_LOCAL_URL` | RSS-flöden för nyheterna (tomt = hoppa över) |
 
 ## Att göra
 
@@ -120,3 +134,4 @@ Se `.env.example`. Vanligast:
 - [x] Kalender (kod klar) – lägg in `ICAL_URL` (iCloud: Kalendrar → ⓘ → Offentlig kalender) i Render → Environment.
 - [x] Regnvarning för pendlingen (`COMMUTE_HOURS=7-9`, vardagar).
 - [x] Nattläge 23–06 (`NIGHT_START`/`NIGHT_END` på servern, samma timmar som Kindlens ljus).
+- [x] Kvällsvy 19–23: SVT-nyheter (riks + Väst) och Imorgon (väder, kalender, första turerna).
