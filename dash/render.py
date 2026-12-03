@@ -405,19 +405,30 @@ def _draw_news(d, y, items, err, max_y, now, source=""):
     return y
 
 
-EV_ROW_H, MORNING_ROW_H = 50, 66
+EV_ROW_H = 50
+CAL_MAX_ROWS = 10
 
 
-def _tomorrow_height(wx, events, morning, warn):
-    h = 70  # title
-    h += 70 if wx and wx.tomorrow else 0
-    h += 50 if warn else 0
-    h += (16 + EV_ROW_H * len(events)) if events else 0
-    h += (24 + 44 + MORNING_ROW_H * len(morning)) if morning else 0
-    return h + 10
+def _cal_rows(days):
+    """[(day label or "", Event)] for days that have events; capped, with the number left out."""
+    rows = []
+    for day, evs in days:
+        for i, e in enumerate(evs):
+            rows.append((f"{SHORT_DAYS[day.weekday()]} {day.day}" if i == 0 else "", e))
+    hidden = max(0, len(rows) - CAL_MAX_ROWS)
+    return (rows[: CAL_MAX_ROWS - 1] if hidden else rows), (hidden + 1 if hidden else 0)
 
 
-def _draw_tomorrow(d, y, day, wx, wx_err, events, cal_err, morning, dep_err, start):
+def _tomorrow_height(wx, warn, rows, hidden, cal_shown, cal_err):
+    h = 70 + (70 if wx and wx.tomorrow else 0) + (50 if warn else 0) + 16
+    if cal_shown:
+        h += 70 + max(1, len(rows)) * EV_ROW_H + (EV_ROW_H if hidden else 0) + 16
+    if cal_err:
+        h += 60
+    return h
+
+
+def _draw_tomorrow(d, y, day, wx, wx_err):
     title = f"Imorgon · {WEEKDAYS[day.weekday()]} {day.day} {MONTHS[day.month - 1]}"
     y = _section_title(d, y, title)
     if wx and wx.tomorrow:
@@ -431,52 +442,44 @@ def _draw_tomorrow(d, y, day, wx, wx_err, events, cal_err, morning, dep_err, sta
         d.text((M, y), _fit(d, wx.commute_warning, font(36, True), config.WIDTH - 2 * M),
                font=font(36, True), fill=BLACK)
         y += 50
-    if events:
-        y += 16
-        for e in events:
-            when = "Heldag" if e.all_day else f"{e.start:%H:%M}"
-            d.text((M, y), when, font=font(34, True), fill=DARK)
-            d.text((M + 150, y), _fit(d, clean(e.title), font(34), config.WIDTH - 2 * M - 150),
-                   font=font(34), fill=BLACK)
-            y += EV_ROW_H
-    elif cal_err:
-        y = _error(d, y, "kalender: " + cal_err)
-    if morning:
-        y += 24
-        label = "Första turerna" + (f" från {start:%H:%M}" if start else "")
-        d.text((M, y), label, font=font(28), fill=MID)
-        y += 44
-        for g in morning:
-            cy = y + MORNING_ROW_H // 2
-            x = _badge(d, M, cy, g.line, h=50, fsize=34)
-            d.text((x + 20, cy), _fit(d, g.label or g.direction, font(34, True), 260), font=font(34, True),
-                   fill=BLACK, anchor="lm")
-            times = "   ".join(f"{t:%H:%M}" for t, cancelled in g.times if not cancelled) or "Inga avgångar"
-            d.text((M + 420, cy), times, font=font(38), fill=BLACK, anchor="lm")
-            y += MORNING_ROW_H
-    elif dep_err:
-        y = _error(d, y, "avgångar: " + dep_err)
+    return y + 16
+
+
+def _draw_cal_ahead(d, y, last, rows, hidden, err):
+    """The calendar from tomorrow through Sunday, one row per event, day name on the first."""
+    y = _section_title(d, y, f"Kalendern · till {WEEKDAYS[last.weekday()].lower()} {last.day}/{last.month}")
+    if err:
+        return _error(d, y, err)
+    if not rows:
+        d.text((M, y), "Inget inbokat", font=font(36), fill=MID)
+        return y + EV_ROW_H
+    day_w, time_w = 150, 140
+    for n, (label, e) in enumerate(rows):
+        if label and n > 0:
+            d.line([(M, y - 6), (config.WIDTH - M, y - 6)], fill=LIGHT, width=1)
+        d.text((M, y), label, font=font(34, True), fill=BLACK)
+        when = "Heldag" if e.all_day else f"{e.start:%H:%M}"
+        d.text((M + day_w, y), when, font=font(34, True), fill=DARK)
+        x = M + day_w + time_w
+        d.text((x, y), _fit(d, clean(e.title), font(34), config.WIDTH - M - x), font=font(34), fill=BLACK)
+        y += EV_ROW_H
+    if hidden:
+        d.text((M + day_w, y), f"+ {hidden} till", font=font(32), fill=MID)
+        y += EV_ROW_H
     return y
 
 
 def _render_evening(now, battery=None):
-    """Calm evening screen: news headlines and what tomorrow looks like. No departures."""
+    """Calm evening screen: news, tomorrow's weather and the calendar through Sunday. No departures."""
     got, news_err = _safe(news.fetch)
     items, news_source = got if got else ([], "")
     wx, wx_err = _safe(weather.fetch)
     note, _ = _safe(keep.get_note)
     tomorrow = now.date() + timedelta(days=1)
-    events, cal_err = _safe(lambda: calendar.day(tomorrow)) if calendar.configured() else ([], None)
-    events = (events or [])[:4]
-    morning, dep_err, start = [], None, None
-    if not config.COMMUTE_WEEKDAYS_ONLY or tomorrow.weekday() < 5:
-        try:
-            first_hour = int(config.COMMUTE_HOURS.split("-")[0])
-        except ValueError:
-            first_hour = 7
-        start = datetime.combine(tomorrow, datetime.min.time(), config.TZ).replace(hour=first_hour)
-        morning, dep_err = _safe(lambda: vasttrafik.morning(start))
-        morning = morning or []
+    last = tomorrow + timedelta(days=6 - tomorrow.weekday())  # the coming Sunday (a whole week on Sunday night)
+    cal_shown = calendar.configured()
+    days, cal_err = _safe(lambda: calendar.days(tomorrow, last)) if cal_shown else ([], None)
+    rows, hidden = _cal_rows(days or [])
 
     img = Image.new("L", (config.WIDTH, config.HEIGHT), WHITE)
     d = ImageDraw.Draw(img)
@@ -492,14 +495,12 @@ def _render_evening(now, battery=None):
     if note:
         y = _draw_note(d, y, _note_lines(d, note)) + 20
 
-    tm_h = _tomorrow_height(wx, events, morning, wx and wx.commute_warning)
-    if dep_err:
-        tm_h += 60
-    if cal_err:
-        tm_h += 60
+    tm_h = _tomorrow_height(wx, wx and wx.commute_warning, rows, hidden, cal_shown, cal_err)
     tm_top = config.HEIGHT - 30 - tm_h
     _draw_news(d, y, items, news_err, max_y=tm_top - 16, now=now, source=news_source)
-    _draw_tomorrow(d, tm_top, tomorrow, wx, wx_err, events, cal_err, morning, dep_err, start if morning else None)
+    y = _draw_tomorrow(d, tm_top, tomorrow, wx, wx_err)
+    if cal_shown:
+        _draw_cal_ahead(d, y, last, rows, hidden, cal_err)
 
     buf = io.BytesIO()
     img.save(buf, format="PNG", optimize=True)

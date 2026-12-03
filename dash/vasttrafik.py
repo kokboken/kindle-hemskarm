@@ -199,53 +199,6 @@ def fetch(mode="alla"):
     return out
 
 
-_morning_cache = {}  # start -> (list, fetched_at)
-
-
-def morning(start, count=3):
-    """First work-route departures from `start` (e.g. tomorrow 07:00): [LineDepartures] in VT_WORK order."""
-    if not configured():
-        if config.DEMO_WHEN_UNCONFIGURED:
-            out = []
-            for i, (line, _, person, _) in enumerate(config.VT_WORK):
-                times = [(start + timedelta(minutes=4 + 15 * n + 6 * i), False) for n in range(count)]
-                out.append(LineDepartures(line, "(exempel)", "", times, label=person))
-            return out
-        raise RuntimeError("Västtrafik-nyckel saknas")
-    key = start.isoformat()
-    hit = _morning_cache.get(key)
-    if hit and time.time() - hit[1] < 15 * 60:
-        return hit[0]
-    data = _fetch_departures(_resolve_stop(), per_line=count + 3, start=start)
-    passing = _via_passing(start)
-    groups, dirs = {}, {}
-    for d in data.get("results") or []:
-        sj = d.get("serviceJourney") or {}
-        line = sj.get("line") or {}
-        name = line.get("shortName") or line.get("designation") or line.get("name") or "?"
-        direction = (sj.get("direction") or "").split(", Påstigning")[0]
-        t = d.get("estimatedOtherwisePlannedTime") or d.get("estimatedTime") or d.get("plannedTime")
-        if not t:
-            continue
-        label = _work_match(name, direction, sj.get("gid"), _parse_time(t), passing)
-        if label is None:
-            continue
-        g = groups.setdefault((name, label), LineDepartures(name, direction, "", label=label))
-        dirs.setdefault((name, label), {}).setdefault(direction, 0)
-        dirs[(name, label)][direction] += 1
-        g.times.append((_parse_time(t), bool(d.get("isCancelled"))))
-    for key2, counts in dirs.items():
-        ranked = sorted(counts, key=lambda k: -counts[k])
-        groups[key2].direction = ranked[0] + (" m.fl." if len(ranked) > 1 else "")
-    order = [w[0].lower() for w in config.VT_WORK]
-    out = sorted(groups.values(), key=lambda g: order.index(g.line.lower()) if g.line.lower() in order else 99)
-    for g in out:
-        g.times = sorted(g.times)[:count]
-    _morning_cache.clear()
-    _morning_cache[key] = (out, time.time())
-    return out
-
-
 def _connection_times(conn):
     """Departure times of the connecting line at the transfer stop."""
     data = _departures(_resolve_stop(conn["stop"]))

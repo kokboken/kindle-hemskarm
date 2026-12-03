@@ -100,15 +100,20 @@ def week(now=None):
     return days
 
 
-def day(d):
-    """All events on date d: [Event, ...], all-day first."""
+
+def days(first, last):
+    """Events from date first through date last: [(date, [Event, ...]), ...], all-day first each day."""
     from icalendar import Calendar
 
     if not configured():
         return []
     fetch()  # refreshes the cached calendar file
     cal = Calendar.from_ical(_cache["raw"])
-    start = datetime.combine(d, datetime.min.time(), config.TZ)
-    evs = _events_between(cal, start, start + timedelta(days=1), tomorrow=True)
-    evs.sort(key=lambda e: (not e.all_day, e.start or start))
-    return evs
+    out = []
+    for n in range((last - first).days + 1):
+        d = first + timedelta(days=n)
+        start = datetime.combine(d, datetime.min.time(), config.TZ)
+        evs = _events_between(cal, start, start + timedelta(days=1))
+        evs.sort(key=lambda e: (not e.all_day, e.start or start))
+        out.append((d, evs))
+    return out

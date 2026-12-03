@@ -101,8 +101,8 @@ av sig själv en lugnare vy utan spårvagnar:
 - **Nyheter** – rikets nyheter och lokala från Väst (öppna flöden, ingen nyckel). SVT i första
   hand; svarar SVT inte (de stänger ibland ute molnservrar med 403) används Sveriges Radio,
   Ekot och P4 Göteborg. `/status` visar vilka flöden som svarar.
-- **Imorgon** – vädret, regnvarning för pendlingen, morgondagens kalender och de första
-  turerna för jobbresorna från 07:00 (bara vardagar).
+- **Imorgon** – vädret och regnvarning för pendlingen.
+- **Kalendern** från imorgon till och med söndag (på söndagskvällen hela nästa vecka).
 
 Ett tryck på Kindlen visar avgångarna som vanligt; efter `EVENING_HOLD_MINUTES` (10 min)
 kommer kvällsvyn tillbaka. Mobilsidan har en tredje knapp, *Kväll*. Kindlen behöver inga ändringar.
@@ -136,4 +136,4 @@ Se `.env.example`. Vanligast:
 - [x] Kalender (kod klar) – lägg in `ICAL_URL` (iCloud: Kalendrar → ⓘ → Offentlig kalender) i Render → Environment.
 - [x] Regnvarning för pendlingen (`COMMUTE_HOURS=7-9`, vardagar).
 - [x] Nattläge 23–06 (`NIGHT_START`/`NIGHT_END` på servern, samma timmar som Kindlens ljus).
-- [x] Kvällsvy 19–23: SVT-nyheter (riks + Väst) och Imorgon (väder, kalender, första turerna).
+- [x] Kvällsvy 19–23: SVT-nyheter (riks + Väst), vädret imorgon och kalendern fram till söndag.
