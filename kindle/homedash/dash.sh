@@ -1,12 +1,12 @@
 #!/bin/sh
 # Hämtar dashboard-bilden och visar den på skärmen, varje minut.
-# Båda lägena (Jobbresor / Alla avgångar) hämtas, så ett tryck på skärmen
-# kan visa det andra läget direkt utan att vänta på nätet.
+# Det visade läget och nästa i tur (Jobbresor -> Alla avgångar -> Kväll) hämtas,
+# så ett tryck på skärmen kan visa nästa läge direkt utan att vänta på nätet.
 DIR="$(cd "$(dirname "$0")" && pwd)"
 . "$DIR/settings.sh"
 
 CUR=/tmp/hd_cur.png        # det som visas
-OTHER=/tmp/hd_other.png    # det andra läget, redo för ett tryck
+OTHER=/tmp/hd_other.png    # nästa läge, redo för ett tryck
 MODEF=/tmp/hd_mode         # vilket läge som visas
 TAPF=/tmp/hd_tap           # när någon senast tryckte (sekunder)
 LOCK=/tmp/hd_lock
@@ -17,7 +17,8 @@ TOGGLE_URL="$(echo "$DASH_URL" | sed 's#/dash\.png#/toggle.png#')"
 log() { echo "$(date '+%F %T') $*" >> "$LOG"; }
 lock() { i=0; until mkdir "$LOCK" 2>/dev/null; do i=$((i + 1)); [ $i -gt 10 ] && rm -rf "$LOCK"; sleep 1; done; }
 unlock() { rmdir "$LOCK" 2>/dev/null; }
-other_of() { if [ "$1" = "jobb" ]; then echo alla; else echo jobb; fi; }
+# Tryck växlar Jobbresor -> Alla avgångar -> Kväll -> Jobbresor
+other_of() { case "$1" in jobb) echo alla ;; alla) echo kvall ;; *) echo jobb ;; esac; }
 
 # Batterinivå och laddning till servern, som ritar dem uppe till vänster: "&batt=87&chg=1"
 battery_qs() {

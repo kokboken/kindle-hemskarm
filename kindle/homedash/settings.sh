@@ -27,7 +27,7 @@ WARMTH_EVENING=18
 # Hur ofta skärmen blinkar svart för att rensa spökbilder (var N:e uppdatering)
 FULL_REFRESH_EVERY=15
 
-# 1 = tryck var som helst på skärmen för att växla Jobbresor / Alla avgångar
+# 1 = tryck var som helst på skärmen för att växla Jobbresor / Alla avgångar / Kväll
 TAP_TO_TOGGLE=1
 # Lämna tomt för att hitta pekskärmen automatiskt, annars t.ex. /dev/input/event1
 TOUCH_DEV=""

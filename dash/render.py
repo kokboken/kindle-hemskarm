@@ -92,7 +92,7 @@ def _error(d, y, msg):
 def _draw_departures(d, y, deps, err, now, max_y, mode):
     work = mode == "jobb"
     title = ("Jobbresor" if work else "Alla avgångar") + ("" if vasttrafik.configured() else " (EXEMPEL)")
-    hint = "Tryck: alla avgångar" if work else "Tryck: jobbresor"
+    hint = "Tryck: alla avgångar" if work else "Tryck: kväll"
     y = _section_title(d, y, f"{title} · {config.VT_STOP_NAME}", right=hint)
     if err:
         return _error(d, y, err)
@@ -378,7 +378,7 @@ def _headline_layout(d, h):
 
 
 def _draw_news(d, y, items, err, max_y, now, source=""):
-    y = _section_title(d, y, "Nyheter" + (f" · {source}" if source else ""), right="Tryck: avgångar")
+    y = _section_title(d, y, "Nyheter" + (f" · {source}" if source else ""), right="Tryck: jobbresor")
     if err:
         return _error(d, y, err)
     if not items:
@@ -419,8 +419,8 @@ def _cal_rows(days):
     return (rows[: CAL_MAX_ROWS - 1] if hidden else rows), (hidden + 1 if hidden else 0)
 
 
-def _tomorrow_height(wx, warn, rows, hidden, cal_shown, cal_err):
-    h = 70 + (70 if wx and wx.tomorrow else 0) + (50 if warn else 0) + 16
+def _tomorrow_height(wx, warn, rows, hidden, cal_shown, cal_err, today=False):
+    h = 70 + (70 if _day_weather(wx, today) else 0) + (50 if warn else 0) + 16
     if cal_shown:
         h += 70 + max(1, len(rows)) * EV_ROW_H + (EV_ROW_H if hidden else 0) + 16
     if cal_err:
@@ -428,11 +428,21 @@ def _tomorrow_height(wx, warn, rows, hidden, cal_shown, cal_err):
     return h
 
 
-def _draw_tomorrow(d, y, day, wx, wx_err):
-    title = f"Imorgon · {WEEKDAYS[day.weekday()]} {day.day} {MONTHS[day.month - 1]}"
+def _day_weather(wx, today):
+    """(min, max, symbol) for today (rest of the day) or tomorrow."""
+    if not wx:
+        return None
+    return (wx.today or (wx.today_min, wx.today_max, wx.symbol)) if today else wx.tomorrow
+
+
+def _draw_tomorrow(d, y, day, wx, wx_err, today=False):
+    label = "Idag" if today else "Imorgon"
+    title = f"{label} · {WEEKDAYS[day.weekday()]} {day.day} {MONTHS[day.month - 1]}"
+    if today:  # the date is already in the header
+        title = f"Vädret idag · {config.WEATHER_PLACE}"
     y = _section_title(d, y, title)
-    if wx and wx.tomorrow:
-        lo, hi, sym = wx.tomorrow
+    if _day_weather(wx, today):
+        lo, hi, sym = _day_weather(wx, today)
         text = f"{weather.describe(sym)}, {_deg(lo)} till {_deg(hi)}"
         d.text((M, y), _fit(d, text, font(48, True), config.WIDTH - 2 * M), font=font(48, True), fill=BLACK)
         y += 70
@@ -446,7 +456,7 @@ def _draw_tomorrow(d, y, day, wx, wx_err):
 
 
 def _draw_cal_ahead(d, y, last, rows, hidden, err):
-    """The calendar from tomorrow through Sunday, one row per event, day name on the first."""
+    """The calendar from tomorrow (daytime: today) through Sunday, one row per event, day name on the first."""
     y = _section_title(d, y, f"Kalendern · till {WEEKDAYS[last.weekday()].lower()} {last.day}/{last.month}")
     if err:
         return _error(d, y, err)
@@ -475,10 +485,15 @@ def _render_evening(now, battery=None):
     items, news_source = got if got else ([], "")
     wx, wx_err = _safe(weather.fetch)
     note, _ = _safe(keep.get_note)
-    tomorrow = now.date() + timedelta(days=1)
-    last = tomorrow + timedelta(days=6 - tomorrow.weekday())  # the coming Sunday (a whole week on Sunday night)
+    # Evening: tomorrow onwards. Daytime (picked by a tap, e.g. working from home): today onwards.
+    daytime = now.hour < config.EVENING_START
+    first = now.date() if daytime else now.date() + timedelta(days=1)
+    last = first + timedelta(days=6 - first.weekday())  # the coming Sunday (a whole week on Sunday night)
     cal_shown = calendar.configured()
-    days, cal_err = _safe(lambda: calendar.days(tomorrow, last)) if cal_shown else ([], None)
+    days, cal_err = _safe(lambda: calendar.days(first, last)) if cal_shown else ([], None)
+    if days and daytime:  # drop what is already over today
+        d0, evs = days[0]
+        days[0] = (d0, [e for e in evs if e.all_day or (e.end or e.start) > now])
     rows, hidden = _cal_rows(days or [])
 
     img = Image.new("L", (config.WIDTH, config.HEIGHT), WHITE)
@@ -495,10 +510,10 @@ def _render_evening(now, battery=None):
     if note:
         y = _draw_note(d, y, _note_lines(d, note)) + 20
 
-    tm_h = _tomorrow_height(wx, wx and wx.commute_warning, rows, hidden, cal_shown, cal_err)
+    tm_h = _tomorrow_height(wx, wx and wx.commute_warning, rows, hidden, cal_shown, cal_err, today=daytime)
     tm_top = config.HEIGHT - 30 - tm_h
     _draw_news(d, y, items, news_err, max_y=tm_top - 16, now=now, source=news_source)
-    y = _draw_tomorrow(d, tm_top, tomorrow, wx, wx_err)
+    y = _draw_tomorrow(d, tm_top, first, wx, wx_err, today=daytime)
     if cal_shown:
         _draw_cal_ahead(d, y, last, rows, hidden, cal_err)
 

@@ -5,8 +5,10 @@
   /?key=...                 phone page with buttons to switch mode + preview
   /mode/<jobb|alla|kvall>?key=... set mode from the phone page
 
+A tap on the Kindle cycles jobb -> alla -> kvall -> jobb.
 From EVENING_START until the night view the evening mode ("kvall") shows by itself.
 A tap or the phone page shows another mode for EVENING_HOLD_MINUTES, then the evening returns.
+Chosen during the day (e.g. working from home), "kvall" stays until the next morning.
 """
 import hmac
 import logging
@@ -56,9 +58,15 @@ def _current_mode():
         recent = time.time() - _state["set_at"] < config.EVENING_HOLD_MINUTES * 60
         if not (recent and _state["set_at"] >= evening_began - config.EVENING_HOLD_MINUTES * 60):
             return "kvall"
-    elif _state["mode"] == "kvall" and time.time() - _state["set_at"] > config.EVENING_HOLD_MINUTES * 60:
-        return "jobb"  # daytime: the evening view only for a short look from the phone, then the work view
+    elif _state["mode"] == "kvall":
+        # Picked during the day it stays all day; the next morning starts with the work view again.
+        morning = now.replace(hour=config.NIGHT_END, minute=0, second=0, microsecond=0).timestamp()
+        if now.hour < config.NIGHT_END or _state["set_at"] < morning:
+            return "jobb"
     return _state["mode"]
+
+
+NEXT_MODE = {"jobb": "alla", "alla": "kvall", "kvall": "jobb"}
 
 
 def _note_battery():
@@ -101,7 +109,7 @@ def dash_png():
 @app.get("/toggle.png")
 def toggle_png():
     _check_key()
-    _set_mode("alla" if _current_mode() == "jobb" else "jobb")
+    _set_mode(NEXT_MODE[_current_mode()])
     return _png_response()
 
 
@@ -191,7 +199,8 @@ def phone_page():
   </form>
   <img src='/dash.png{qs}' alt='Det som visas på Kindlen'>
   <p>Kindlen visar ändringar vid nästa minutskifte. Kväll {config.EVENING_START:02d}–{config.NIGHT_START:02d}:
-  kvällsvyn kommer av sig själv; trycker man fram något annat gäller det i {config.EVENING_HOLD_MINUTES} min.</p>
+  kvällsvyn kommer av sig själv; trycker man fram något annat gäller det i {config.EVENING_HOLD_MINUTES} min.
+  Väljer man Kväll på dagen ligger den kvar tills nästa morgon.</p>
 </main></html>"""
 
 

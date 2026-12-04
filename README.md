@@ -83,6 +83,8 @@ Ha Kindlen i laddaren – den har wifi på hela tiden. Logg: `homedash.log` i Ki
 
 Skärmen har två lägen:
 
+Ett tryck byter till nästa läge: Jobbresor → Alla avgångar → Kväll (se Kvällsvyn).
+
 - **Jobbresor** – bara era linjer (X2 för Victor, 1:an för Lovisa) med fyra avgångar var.
 - **Alla avgångar** – allt som går från Järntorget, det som går först överst.
 
@@ -104,8 +106,10 @@ av sig själv en lugnare vy utan spårvagnar:
 - **Imorgon** – vädret och regnvarning för pendlingen.
 - **Kalendern** från imorgon till och med söndag (på söndagskvällen hela nästa vecka).
 
-Ett tryck på Kindlen visar avgångarna som vanligt; efter `EVENING_HOLD_MINUTES` (10 min)
-kommer kvällsvyn tillbaka. Mobilsidan har en tredje knapp, *Kväll*. Kindlen behöver inga ändringar.
+Ett tryck på Kindlen växlar **Jobbresor → Alla avgångar → Kväll**. På kvällen kommer
+kvällsvyn tillbaka efter `EVENING_HOLD_MINUTES` (10 min). Trycker man fram den på dagen
+(t.ex. när ni jobbar hemma) ligger den kvar tills nästa morgon, och visar då vädret idag och
+kalendern från idag. Mobilsidan har en tredje knapp, *Kväll*.
 
 ## Testa med riktiga Västtrafik-data på datorn
 
